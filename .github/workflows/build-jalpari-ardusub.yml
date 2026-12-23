@@ -1,0 +1,35 @@
+# Builds MiniROV M.3 ArduSub (4.7.3 + MATE27 patches 0001-0005) for the CUAV 7-Nano.
+# Put this file at .github/workflows/build-jalpari-ardusub.yml in a fork of
+# ArduPilot/ardupilot, on a branch made from the Sub-4.7.3 tag with the
+# Jalpari changes applied. Run it from the Actions tab
+# ("Run workflow"), then download ardusub.apj from the run's artifacts.
+# Not yet run: check the first run's log.
+name: Build Jalpari ArduSub (CUAV-7-Nano)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'jalpari-*'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    # same build container ArduPilot's own ChibiOS CI uses at Sub-4.7.3
+    container: ardupilot/ardupilot-dev-chibios:v0.1.3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: 'recursive'
+      - name: Build ArduSub for CUAV-7-Nano
+        shell: bash
+        run: |
+          git config --global --add safe.directory ${GITHUB_WORKSPACE}
+          ./waf configure --board CUAV-7-Nano
+          ./waf sub
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ardusub-CUAV-7-Nano-M3-bno055
+          path: |
+            build/CUAV-7-Nano/bin/ardusub.apj
+            build/CUAV-7-Nano/bin/ardusub.abin
