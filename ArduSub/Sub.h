@@ -569,6 +569,13 @@ private:
     void translate_pos_control_rp(float &lateral_out, float &forward_out);
 
     void stats_update();
+    // jalpari_tilt.cpp
+    void jalpari_tilt_telemetry();
+    void jalpari_tilt_log();
+    // Jalpari pitch hold (jalpari_tilt.cpp): a pitch angle the ROV keeps with the sticks centred
+    float jalpari_pitch_hold_cd = 0.0f;
+    void jalpari_pitch_hold_step(int8_t dir);
+    void jalpari_apply_pitch_hold(float &target_pitch_cd);
 
     uint16_t get_pilot_speed_dn() const;
 

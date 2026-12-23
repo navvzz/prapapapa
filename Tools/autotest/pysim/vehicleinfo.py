@@ -498,6 +498,11 @@ class VehicleInfo(object):
                 "waf_target": "bin/ardusub",
                 "default_params_filename": "default_params/sub-6dof.parm",
             },
+            "jalpari": {
+                "waf_target": "bin/ardusub",
+                "default_params_filename": ["default_params/sub.parm",
+                                            "default_params/sub-jalpari.parm"],
+            },
             "gazebo-bluerov2": {
                 "waf_target": "bin/ardusub",
                 "default_params_filename": "default_params/sub.parm",

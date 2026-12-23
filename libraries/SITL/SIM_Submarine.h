@@ -109,5 +109,16 @@ protected:
     Frame *frame;
     Thruster* thrusters;
     uint8_t n_thrusters;
+
+    // Jalpari 4 tilting-thruster frame
+    bool tilt4 = false;
+    Thruster tilt4_thruster(const struct sitl_input &input, uint8_t i);
+    float tilt4_theta[4] {};          // rad, where each pod really is
+    uint64_t tilt4_last_us[4] {};
+    static constexpr float T4_SIM_SERVO_RATE = 2.0f;   // rad/s, = MOT_T4_TILT_RATE default
+    float tilt4_t200_thrust(int16_t pwm) const;
+    float tilt4_load_nm = 0.0f;
+    float tilt4_load_after_s = 0.0f;
+    float tilt4_drag_arm_m = 0.0f;          // test hook: drag lever below the CG (env JALPARI_SIM_DRAG_ARM_M)        // test hook: nose-down moment of a gripper load (env JALPARI_SIM_LOAD_NM)
 };
 }

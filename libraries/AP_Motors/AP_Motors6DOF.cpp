@@ -118,6 +118,55 @@ const AP_Param::GroupInfo AP_Motors6DOF::var_info[] = {
     // @User: Standard
     AP_GROUPINFO("12_DIRECTION", 13, AP_Motors6DOF, _motor_reverse[11], 1),
 
+    // @Param: T4_FMAX
+    // @DisplayName: Jalpari 4-tilt frame: force per unit input
+    // @Description: Newtons asked of the 4 tilting thrusters for a full throttle, forward or lateral input (FRAME_CONFIG 8 only)
+    // @Units: N
+    // @Range: 5 100
+    // @User: Advanced
+    AP_GROUPINFO("T4_FMAX", 14, AP_Motors6DOF, _t4_fmax, 50.0f),
+
+    // @Param: T4_MMAX
+    // @DisplayName: Jalpari 4-tilt frame: torque per unit input
+    // @Description: Newton-metres asked for a full roll, pitch or yaw input (FRAME_CONFIG 8 only)
+    // @Units: N.m
+    // @Range: 1 30
+    // @User: Advanced
+    AP_GROUPINFO("T4_MMAX", 15, AP_Motors6DOF, _t4_mmax, 10.0f),
+
+    // @Param: T4_TILT_RATE
+    // @DisplayName: Jalpari 4-tilt frame: tilt servo speed
+    // @Description: How fast the pods can turn (rad/s). Default 2 = the MiniROV model's joint limit; measure the GX3270 + bevel gear under water and set it a bit lower.
+    // @Units: rad/s
+    // @Range: 0.5 10
+    // @User: Advanced
+    AP_GROUPINFO("T4_TILT_RATE", 16, AP_Motors6DOF, _t4_tilt_rate, 2.0f),
+
+    // index 17 reserved (was T4_US_RAD in an early draft; tilt servos now use SERVOn_MIN/TRIM/MAX)
+
+    // @Param: T4_LOCK
+    // @DisplayName: Jalpari 4-tilt frame: tilt lock
+    // @Description: Hold the pods still. Home: depth, roll, pitch and yaw work, no driving. Drive: FL -45 FR -45 AL +45 AR +45 deg, can go forward, hold depth and turn (sideways only gently, roll rests on the BG).
+    // @Values: 0:Free,1:Locked at home,2:Locked in drive pose
+    // @User: Advanced
+    AP_GROUPINFO("T4_LOCK", 18, AP_Motors6DOF, _t4_lock, 0),
+
+    // @Param: T4_PFF
+    // @DisplayName: Jalpari 4-tilt frame: pitch feed-forward
+    // @Description: Nose-up moment (N.m) added to the thruster demand to cancel a known nose-down load, e.g. something held in the front gripper. Scaled by cos(pitch). The gripper script sets it while holding; 0 = off. The pitch hold (attitude controller) still corrects whatever is left.
+    // @Units: N.m
+    // @Range: -3 3
+    // @User: Advanced
+    AP_GROUPINFO("T4_PFF", 19, AP_Motors6DOF, _t4_pff, 0.0f),
+
+    // @Param: T4_DARM
+    // @DisplayName: Jalpari 4-tilt frame: drag lever below the CG
+    // @Description: MiniROV M.3: the water's drag on the low skids, stand and belly plate acts this far below the CG and tips the nose down going forward (up going back). The frame cancels it in advance from a speed estimated from the drive push (no DVL needed), also while braking. Only in Stabilize and Depth Hold. 0 = off. 0.06 from Bala's Stonefish sweep (20 Dec 2026).
+    // @Units: m
+    // @Range: 0 0.15
+    // @User: Advanced
+    AP_GROUPINFO("T4_DARM", 20, AP_Motors6DOF, _t4_darm, 0.06f),
+
     AP_GROUPEND
 };
 
@@ -173,6 +222,18 @@ void AP_Motors6DOF::setup_motors(motor_frame_class frame_class, motor_frame_type
         add_motor_raw_6dof(AP_MOTORS_MOT_4,     0,              0,              1.0f,           0,                  1.0f,               -1.0f,          4);
         add_motor_raw_6dof(AP_MOTORS_MOT_5,     1.0f,           0,              0,              -1.0f,              0,                  0,              5);
         add_motor_raw_6dof(AP_MOTORS_MOT_6,     -1.0f,          0,              0,              -1.0f,              0,                  0,              6);
+        break;
+
+    case SUB_FRAME_JALPARI_TILT4:
+        // Jalpari MiniROV rev M.3. Motor order = FL, FR, AL, AR on MAIN OUT 1-4 (as in jalpari_mini_params.json).
+        // The factors below are only used by the motor test and the arming checks: the real mixing is
+        // output_armed_stabilizing_tilt4(), which also drives the 4 tilt servos (SERVO9..12_FUNCTION = 94..97).
+        _frame_class_string = "JALPARI_TILT4";
+        add_motor_raw_6dof(AP_MOTORS_MOT_1,     0,              0,              1.0f,           0,                  -1.0f,              1.0f,           1);
+        add_motor_raw_6dof(AP_MOTORS_MOT_2,     0,              0,              1.0f,           0,                  1.0f,               1.0f,           2);
+        add_motor_raw_6dof(AP_MOTORS_MOT_3,     0,              0,              1.0f,           0,                  -1.0f,              -1.0f,          3);
+        add_motor_raw_6dof(AP_MOTORS_MOT_4,     0,              0,              1.0f,           0,                  1.0f,               -1.0f,          4);
+        tilt4_init();
         break;
 
     case SUB_FRAME_CUSTOM:
@@ -269,6 +330,14 @@ void AP_Motors6DOF::output_to_motors()
         break;
     }
 
+    // Jalpari 4-tilt frame: tilt servos follow the pod demand (parked at home while disarmed)
+    if ((sub_frame_t)_active_frame_class == SUB_FRAME_JALPARI_TILT4 && _tilt4_ready) {
+        const uint32_t now_us = AP_HAL::micros();
+        const float dt = _t4_last_us == 0 ? 0.0025f : constrain_float((now_us - _t4_last_us) * 1e-6f, 0.0005f, 0.05f);
+        _t4_last_us = now_us;
+        tilt4_update_servos(dt, _spool_state != SpoolState::SHUT_DOWN && _spool_state != SpoolState::GROUND_IDLE);
+    }
+
     // send output to each motor
     for (i=0; i<AP_MOTORS_MAX_NUM_MOTORS; i++) {
         if (motor_enabled[i]) {
@@ -288,7 +357,9 @@ float AP_Motors6DOF::get_current_limit_max_throttle()
 // ToDo calculate headroom for rpy to be added for stabilization during full throttle/forward/lateral commands
 void AP_Motors6DOF::output_armed_stabilizing()
 {
-    if ((sub_frame_t)_active_frame_class == SUB_FRAME_VECTORED) {
+    if ((sub_frame_t)_active_frame_class == SUB_FRAME_JALPARI_TILT4) {
+        output_armed_stabilizing_tilt4();
+    } else if ((sub_frame_t)_active_frame_class == SUB_FRAME_VECTORED) {
         output_armed_stabilizing_vectored();
     } else if ((sub_frame_t)_active_frame_class == SUB_FRAME_VECTORED_6DOF) {
         output_armed_stabilizing_vectored_6dof();

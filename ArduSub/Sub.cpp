@@ -143,6 +143,8 @@ const AP_Scheduler::Task Sub::scheduler_tasks[] = {
     SCHED_TASK(terrain_update,        10,    100,  72),
 #if AP_STATS_ENABLED
     SCHED_TASK(stats_update,           1,    200,  76),
+    SCHED_TASK(jalpari_tilt_telemetry, 5,    150,  77),
+    SCHED_TASK(jalpari_tilt_log,      10,    100,  77),
 #endif
 #ifdef USERHOOK_FASTLOOP
     SCHED_TASK(userhook_FastLoop,    100,     75,  78),

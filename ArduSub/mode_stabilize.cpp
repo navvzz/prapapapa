@@ -30,6 +30,7 @@ void ModeStabilize::run()
     // To-Do: convert sub.get_pilot_desired_lean_angles to return angles as floats
     // TODO2: move into mode.h
     sub.get_pilot_desired_lean_angles(channel_roll->get_control_in(), channel_pitch->get_control_in(), target_roll, target_pitch, attitude_control->lean_angle_max_cd());
+    sub.jalpari_apply_pitch_hold(target_pitch);
 
     // get pilot's desired yaw rate
     float yaw_input = channel_yaw->pwm_to_angle_dz_trim(channel_yaw->get_dead_zone() * sub.gain, channel_yaw->get_radio_trim());

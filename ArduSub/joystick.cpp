@@ -155,10 +155,13 @@ void Sub::handle_jsbutton_press(uint8_t _button, bool shift, bool held)
     // Act based on the function assigned to this button
     switch (get_button(_button)->function(shift)) {
     case JSButton::button_function_t::k_arm_toggle:
-        if (motors.armed()) {
-            arming.disarm(AP_Arming::Method::MAVLINK);
-        } else {
-            arming.arm(AP_Arming::Method::MAVLINK);
+        // once per press: without this, holding the button flips armed/disarmed on every MANUAL_CONTROL (25 Hz)
+        if (!held) {
+            if (motors.armed()) {
+                arming.disarm(AP_Arming::Method::MAVLINK);
+            } else {
+                arming.arm(AP_Arming::Method::MAVLINK);
+            }
         }
         break;
     case JSButton::button_function_t::k_arm:
@@ -614,19 +617,36 @@ void Sub::handle_jsbutton_press(uint8_t _button, bool shift, bool held)
         break;
 
     case JSButton::button_function_t::k_custom_1:
-        // Not implemented
+        // Jalpari: lock the pods in the drive pose <-> free (MOT_T4_LOCK 2 / 0, not saved)
+        if (!held && motors.is_tilt4_frame()) {
+            motors.set_tilt_lock(motors.get_tilt_lock() == 2 ? 0 : 2);
+            gcs().send_text(MAV_SEVERITY_INFO, motors.get_tilt_lock() == 2 ? "#Tilts locked: drive pose" : "#Tilts free");
+        }
         break;
     case JSButton::button_function_t::k_custom_2:
-        // Not implemented
+        // Jalpari: lock the pods at home <-> free (MOT_T4_LOCK 1 / 0, not saved)
+        if (!held && motors.is_tilt4_frame()) {
+            motors.set_tilt_lock(motors.get_tilt_lock() == 1 ? 0 : 1);
+            gcs().send_text(MAV_SEVERITY_INFO, motors.get_tilt_lock() == 1 ? "#Tilts locked: home" : "#Tilts free");
+        }
         break;
     case JSButton::button_function_t::k_custom_3:
-        // Not implemented
+        // Jalpari: pitch hold, nose down 5 deg (jalpari_tilt.cpp)
+        if (!held) {
+            jalpari_pitch_hold_step(-1);
+        }
         break;
     case JSButton::button_function_t::k_custom_4:
-        // Not implemented
+        // Jalpari: pitch hold, nose up 5 deg
+        if (!held) {
+            jalpari_pitch_hold_step(1);
+        }
         break;
     case JSButton::button_function_t::k_custom_5:
-        // Not implemented
+        // Jalpari: pitch hold back to level
+        if (!held) {
+            jalpari_pitch_hold_step(0);
+        }
         break;
     case JSButton::button_function_t::k_custom_6:
         // Not implemented

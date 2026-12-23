@@ -1,0 +1,59 @@
+# Jalpari MiniROV: 4 tilting T200s, FRAME_CONFIG 8 (JALPARI_TILT4, Gloria's allocator)
+# Loaded on top of sub.parm by: Tools/jalpari/run_sitl.sh  (or sim_vehicle.py -v ArduSub -f jalpari)
+# Same as MATE27 firmware/ardusub-4.7.3-tilt4/jalpari_tilt4.parm, plus joystick buttons.
+FRAME_CONFIG 8
+# thrusters FL FR AL AR on MAIN 1-4
+SERVO1_FUNCTION 33
+SERVO2_FUNCTION 34
+SERVO3_FUNCTION 35
+SERVO4_FUNCTION 36
+MOT_PWM_MIN 1100
+MOT_PWM_MAX 1900
+# tilt servos FL FR AL AR on MAIN 9-12, written by the frame code (Script1-4)
+SERVO9_FUNCTION 94
+SERVO10_FUNCTION 95
+SERVO11_FUNCTION 96
+SERVO12_FUNCTION 97
+# tilt servo calibration: pulse at -90 deg / level / +90 deg (+ lifts the thrust axis). MEASURE ON THE TILT RIG.
+SERVO9_MIN 1100
+SERVO9_TRIM 1500
+SERVO9_MAX 1900
+SERVO10_MIN 1100
+SERVO10_TRIM 1500
+SERVO10_MAX 1900
+SERVO11_MIN 1100
+SERVO11_TRIM 1500
+SERVO11_MAX 1900
+SERVO12_MIN 1100
+SERVO12_TRIM 1500
+SERVO12_MAX 1900
+# frame settings
+MOT_T4_FMAX 50
+MOT_T4_MMAX 10
+MOT_T4_TILT_RATE 2.0
+MOT_T4_LOCK 0
+# joystick buttons for the Logitech Extreme 3D Pro (BTNn = number printed on the stick - 1),
+# as sent by Tools/jalpari/logitech_bridge.py or by QGC once the stick is calibrated there
+BTN0_FUNCTION    0
+BTN1_FUNCTION    6
+BTN2_FUNCTION    43
+BTN3_FUNCTION    91
+BTN4_FUNCTION    42
+BTN5_FUNCTION    92
+BTN6_FUNCTION    7
+BTN7_FUNCTION    5
+BTN8_FUNCTION    3
+BTN9_FUNCTION    4
+BTN10_FUNCTION   0
+BTN11_FUNCTION   0
+BTN12_FUNCTION   0
+BTN13_FUNCTION   0
+BTN14_FUNCTION   0
+BTN15_FUNCTION   0
+BTN0_SFUNCTION   0
+BTN10_SFUNCTION  0
+BTN11_SFUNCTION  0
+BTN12_SFUNCTION  0
+BTN13_SFUNCTION  0
+BTN14_SFUNCTION  0
+BTN15_SFUNCTION  0

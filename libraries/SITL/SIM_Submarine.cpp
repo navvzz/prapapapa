@@ -18,6 +18,7 @@
 
 #include "SIM_Submarine.h"
 #include <AP_Motors/AP_Motors.h>
+#include <AP_Motors/AP_Motors6DOF_Tilt4.h>
 
 #include <stdio.h>
 
@@ -62,7 +63,65 @@ Submarine::Submarine(const char *frame_str) :
         thrusters = vectored_6dof_thrusters;
         n_thrusters = 8;
     }
+    if (strstr(frame_str, "jalpari")) {
+        // Jalpari MiniROV: thrusters FL FR AL AR on servo 1-4, tilt servos on 9-12.
+        // The thruster directions are rebuilt every step from the tilt servo PWM.
+        tilt4 = true;
+        n_thrusters = 4;
+        const char *load = getenv("JALPARI_SIM_LOAD_NM");
+        tilt4_load_nm = load ? atof(load) : 0.0f;
+        const char *after = getenv("JALPARI_SIM_LOAD_AFTER_S");
+        tilt4_load_after_s = after ? atof(after) : 0.0f;
+        const char *darm = getenv("JALPARI_SIM_DRAG_ARM_M");
+        tilt4_drag_arm_m = darm ? atof(darm) : 0.0f;
+    }
     lock_step_scheduled = true;
+}
+
+// Jalpari pod i: servo i drives the thruster, servo 8+i (MAIN 9-12) drives its tilt.
+// PWM 1500 = flat, 1100 / 1900 = -/+ 90 deg (SERVO9..12_MIN/TRIM/MAX in sub-jalpari.parm).
+// Geometry is the frame's own (AP_Motors6DOF_Tilt4.h, FLU, about the CG), turned into the
+// factor form this model uses: linear = push direction (FRD), rotational = (r x d) / mount radius.
+Thruster Submarine::tilt4_thruster(const struct sitl_input &input, uint8_t i)
+{
+    using namespace jalpari_tilt4;
+    float theta = 0.0f;
+    const uint16_t pwm = input.servos[8 + i];
+    if (pwm >= 900 && pwm <= 2100) {
+        theta = radians(constrain_float((pwm - 1500) / 400.0f, -1.0f, 1.0f) * T4_SERVO_RANGE_DEG);
+    }
+    // the pod is a real servo: it turns toward the command at T4_SIM_SERVO_RATE (MOT_T4_TILT_RATE default)
+    const uint64_t now_us = AP_HAL::micros64();
+    const float dt = tilt4_last_us[i] == 0 ? 0.0f : constrain_float((now_us - tilt4_last_us[i]) * 1e-6f, 0.0f, 0.1f);
+    tilt4_last_us[i] = now_us;
+    if (dt <= 0.0f) {
+        tilt4_theta[i] = theta;
+    } else {
+        tilt4_theta[i] += constrain_float(theta - tilt4_theta[i], -T4_SIM_SERVO_RATE * dt, T4_SIM_SERVO_RATE * dt);
+    }
+    theta = tilt4_theta[i];
+    const float c = cosf(theta), s = sinf(theta);
+    // FLU -> FRD: y and z change sign
+    const Vector3f d(T4_A[i][0] * c, -T4_A[i][1] * c, -s);
+    const Vector3f r(T4_P[i][0], -T4_P[i][1], -T4_P[i][2]);
+    const Vector3f tau = (r % d) / frame_property.thruster_mount_radius;
+    //              servo  roll    pitch   yaw     throttle(up)  forward  lateral
+    return Thruster(i,     tau.x,  tau.y,  tau.z,  -d.z,         d.x,     d.y);
+}
+
+// ESC pulse -> T200 thrust (N) from the stand-data table in AP_Motors6DOF_Tilt4.h
+float Submarine::tilt4_t200_thrust(int16_t pwm) const
+{
+    using namespace jalpari_tilt4;
+    if (pwm <= 1000 || pwm >= 2000) {
+        return 0.0f;
+    }
+    const float off = pwm - 1500.0f;
+    const float *tab = off >= 0.0f ? T4_TABLE_FWD : T4_TABLE_REV;
+    const float x = MIN(fabsf(off) / T4_TABLE_STEP_US, float(T4_TABLE_N - 1));
+    const int i = MIN(int(x), T4_TABLE_N - 2);
+    const float f = tab[i] + (x - i) * (tab[i + 1] - tab[i]);
+    return off >= 0.0f ? f : -f;
 }
 
 float Submarine::perpendicular_distance_to_rangefinder_surface() const
@@ -80,7 +139,7 @@ void Submarine::calculate_forces(const struct sitl_input &input, Vector3f &rot_a
     body_accel = dcm.transposed() *  Vector3f(0, 0, -calculate_buoyancy_acceleration());
 
     for (int i = 0; i < n_thrusters; i++) {
-        Thruster t = thrusters[i];
+        Thruster t = tilt4 ? tilt4_thruster(input, i) : thrusters[i];
         int16_t pwm = input.servos[t.servo];
         float output = 0;
         // if valid pwm and not in the esc deadzone
@@ -90,6 +149,10 @@ void Submarine::calculate_forces(const struct sitl_input &input, Vector3f &rot_a
         }
 
         float thrust = output * fabs(output) * frame_property.thrust; // approximate pwm to thrust function using a quadratic curve
+        if (tilt4) {
+            // Jalpari: the team's T200 stand data (weaker in reverse), the same table the frame code uses
+            thrust = tilt4_t200_thrust(pwm);
+        }
         body_accel += t.linear * thrust / frame_property.weight;
         rot_accel += t.rotational * thrust * frame_property.thruster_mount_radius / frame_property.moment_of_inertia;
     }
@@ -117,6 +180,21 @@ void Submarine::calculate_forces(const struct sitl_input &input, Vector3f &rot_a
     // Add forces in body frame accel
     rot_accel -= angular_drag_torque / frame_property.moment_of_inertia;
     rot_accel += buoyancy_torque / frame_property.moment_of_inertia;
+    if (tilt4 && !is_zero(tilt4_load_nm) && AP_HAL::millis() * 1e-3f >= tilt4_load_after_s) {
+        // Jalpari test hook: a weight held in the front gripper (nose-down moment, N.m when level).
+        // Set with the environment variable JALPARI_SIM_LOAD_NM before starting SITL (0 / unset = none),
+        // and JALPARI_SIM_LOAD_AFTER_S to switch it on that many seconds after boot (a sudden pick-up).
+        float r, p, y;
+        dcm.to_euler(&r, &p, &y);
+        rot_accel.y -= tilt4_load_nm * cosf(p) / frame_property.moment_of_inertia;
+    }
+    if (tilt4 && !is_zero(tilt4_drag_arm_m)) {
+        // Jalpari test hook: the water's drag acts this far below the CG (M.3 skids, stand, belly plate) and tips
+        // the nose down going forward. NED body: drag -D at (0, 0, +arm) -> moment (arm*D_y, -arm*D_x, 0).
+        // Set with the environment variable JALPARI_SIM_DRAG_ARM_M (0 / unset = none).
+        rot_accel.x += tilt4_drag_arm_m * linear_drag_forces.y / frame_property.moment_of_inertia;
+        rot_accel.y -= tilt4_drag_arm_m * linear_drag_forces.x / frame_property.moment_of_inertia;
+    }
     add_shove_forces(rot_accel, body_accel);
 }
 

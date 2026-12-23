@@ -185,6 +185,7 @@ static const struct {
     { "calibration",        Calibration::create },
     { "vectored",           Submarine::create },
     { "vectored_6dof",      Submarine::create },
+    { "jalpari",            Submarine::create },
 #if AP_SIM_SILENTWINGS_ENABLED
     { "silentwings",        SilentWings::create },
 #endif  // AP_SIM_SILENTWINGS_ENABLED
